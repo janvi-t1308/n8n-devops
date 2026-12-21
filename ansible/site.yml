@@ -1,0 +1,6 @@
+- name: configure Ec2 server 
+  hosts: ec2
+  become: true
+
+  roles:
+    - role: docker

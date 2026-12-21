@@ -1,0 +1,12 @@
+packages:
+  - docker.io
+  - curl
+  - ca-certificates
+
+docker_compose_version: "2.39.4"
+docker_compose_architecture: x86_64
+docker_compose_plugin_dir: /usr/local/lib/docker/cli-plugins
+docker_compose_plugin_path: /usr/local/lib/docker/cli-plugins/docker-compose
+
+docker_user: ubuntu
+docker_group: docker
