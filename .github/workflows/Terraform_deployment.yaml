@@ -1,0 +1,247 @@
+name: Terraform Deployment
+
+on:
+  # push:
+  #   branches:
+  #     - main
+  #   paths:
+  #     - "terraform/*.tf"
+  #     - "terraform/*.tfvars"
+
+  workflow_dispatch:
+
+jobs:
+
+  terraform:
+    runs-on: ubuntu-latest
+
+    env:
+      TF_VAR_SSH_public_key: ${{ vars.SSH_PUBLIC_KEY_FOR_EC2 }}
+
+    defaults:
+      run: 
+        working-directory: terraform
+
+    outputs:
+      public_ip: "${{ steps.tf_output.outputs.public_ip }}"
+      ec2_sg_group_id: "${{ steps.tf_output.outputs.ec2_sg_group_id }}"
+
+    steps:
+
+      - name: checkout repository
+        uses: actions/checkout@v4
+
+      - name: Terraform Setup
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.13.4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ${{ vars.AWS_REGION }}
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+
+      - name: Verify AWS Credentials
+        run: aws sts get-caller-identity
+
+      - name: Terraform Initialization
+        run: terraform init 
+
+      - name: Terraform format
+        run: terraform fmt
+
+      - name: Terraform validate
+        run: terraform validate
+
+      - name: Terraform apply
+        run: terraform apply -auto-approve
+
+      - name: Export terraform output
+        id: tf_output
+        run: |
+          echo "public_ip=$(terraform output -raw public_ip)" >> "$GITHUB_OUTPUT"
+          echo "ec2_sg_group_id=$(terraform output -raw ec2_security_group_id)" >> "$GITHUB_OUTPUT"
+
+
+  Configure_and_Deploy:
+    runs-on: ubuntu-latest
+    needs: terraform 
+
+    outputs:
+      SSH_RULE_ID: ${{ steps.authorize.outputs.ssh_rule_id }}
+
+    env:
+      EC2_HOST: ${{ needs.terraform.outputs.public_ip }}
+
+    steps:
+
+      #1. Get repository files
+      - name: checkout repository
+        uses: actions/checkout@v4
+
+      #2. Setup AWS credentials
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ${{ vars.AWS_REGION }}
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      
+      #3. Get this runners public ip
+      - name: Get Github Runner Public IP
+        id: runner_ip
+        run: |
+          IP=$(curl -fsS https://checkip.amazonaws.com) 
+          echo "Runner_Public_IP=$IP" >> "$GITHUB_OUTPUT"
+
+      #4. Authorize SSH access for this runner
+      - name: Authorize SSH access
+        id: authorize
+        env: 
+          SG_ID: ${{ needs.terraform.outputs.ec2_sg_group_id }}
+          Runner_IP: ${{ steps.runner_ip.outputs.Runner_Public_IP }}
+        run: |
+          Rule_ID=$(aws ec2 authorize-security-group-ingress \
+              --group-id "$SG_ID" \ 
+              --protocol tcp \
+              --port 22 \
+              --cidr "$Runner_IP/32" \
+              --query 'SecurityGroupRules[0].SecurityGroupRuleId' \
+              --output text)
+
+          echo "ssh_rule_id=$Rule_ID" >> "$GITHUB_OUTPUT"
+
+      #5. configure SSH private key
+      - name: Setup SSH private key
+        env:
+          EC2_SSH_PRAVIATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          mkdir -p ~/.ssh \
+          chmod 700 ~/.ssh
+          printf '%s\n' "$EC2_SSH_PRIVATE_KEY" > ~/.ssh/ec2_key
+          chmod 600 ~/.ssh/ec2_key
+
+      #6. Add EC2 Host Key
+      - name: Add EC2 Host key to known hosts
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          ssh-keyscan -H -t ed25519 "$EC2_HOST" >> ~/.ssh/known_hosts
+
+          if [ ! -s ~/.ssh/known_hosts ]; then
+            echo "Failed to retreive EC2 SSH Host key."
+            exit 1
+          fi
+
+          chmod 600 ~/.ssh/known_hosts
+      #7. Setup Ansible
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install Ansible
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ansible==14.5.0
+
+      #8.Create Ansible inventory
+      - name: Create ansible inventory
+        env:
+          EC2_HOST: ${{ needs.terraform.outputs.public_ip }}
+        run: |
+          printf '[ec2]\nn8n ansible_host=%s ansible_user=ubuntu ansible_ssh_private_key_file=%s\n' \
+          "$EC2_HOST" "$HOME/.ssh/ec2_key" > "$RUNNER_TEMP/inventory.ini"
+
+      #9. Configure EC2 using Ansible
+      - name: configure EC2 server using ansible 
+        working-directory: ansible
+        run: |
+          ansible-playbook -i "$RUNNER_TEMP"/inventory.ini site.yml
+
+      #10. Create Deployment directory on EC2
+      - name: create deployment directory
+        run: |
+          ssh -i ~/.ssh/ec2_key ubuntu@"$EC2_HOST" \
+            "mkdir -p /opt/n8n-deployment"
+
+      #11. Transfer compose file and scripts
+      - name: Transfer compose file and scripts
+        run: |
+          scp -i ~/.ssh/ec2_key -r \
+          docker scripts \
+          ubuntu@"$EC2_HOST":/opt/n8n-deployment/ 
+
+      #12. Create remote .env from Github Secret
+      - name: Configure Deployment Environment
+        env:
+          DEPLOY_ENV_FILE: ${{ secrets.PRODUCTION_ENV }}
+        run: |
+          if [ -z "$DEPLOY_ENV_FILE" ]; then
+            echo "N8N Secret file is missing."
+            exit 1
+          fi
+
+          printf '%s' "$DEPLOY_ENV_FILE" | \
+            ssh -i ~/.ssh.ec2_key ubuntu@"$EC2_HOST" \
+            'umask 077 && cat > /opt/n8n-deployment//scripts/.env'
+
+      #13. Execute deployment scripts
+      - name: Deploy application
+        run : |
+          ssh -i ~/.ssh.ec2_key ubuntu@"$EC2_HOST" \
+            'bash opt/n8n-deployment/scripts/deploy.sh'
+
+
+  verify:
+    runs-on: ubuntu-latest
+
+    needs: deploy
+
+    steps:
+      - name: placeholder
+        run: echo "verify job will be implemented later"
+
+  cleanup:
+
+    runs-on: ubuntu-latest
+    if: always()
+    needs:
+      - terraform
+      - Configure_and_Deploy
+      - deploy
+      - verify
+
+    steps:
+
+      - name: configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ${{ vars.AWS_REGION }}
+          aws-access-key-id: ${{ vars.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+
+      - name: Remove temporary SSH rule
+        env:
+          SG_ID: ${{ needs.terraform.outputs.ec2_sg_group_id }}
+          SSH_Rule_ID: ${{ needs.congifure_EC2_Access.outputs.SSH_RULE_ID }}
+        run: |
+
+          if [ -z "$SSH_Rule_ID" || "$SSH_Rule_ID" = "None" ]; then
+            echo "SSH rule does not exist. No cleanup needed."
+            exit 0
+          fi
+
+          if [ -z "$SG_ID" || "$SG_ID" = "None"]; then
+            echo "Security group id is missing. Can not safely clean up."
+            exit 1
+          fi
+
+          aws ec2 revoke-security-group-ingress \
+          --group-id "%SG_ID" \
+          --security-group-rule-ids "$SSH_Rule_ID"
+
+          echo "Temporary SSH rule removed successfully."
