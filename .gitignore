@@ -70,3 +70,5 @@ Devops-Notes/
 ansible-practice/
 
 scripts/.github/
+
+terraform/Iam-oidc.tf
