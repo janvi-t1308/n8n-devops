@@ -66,3 +66,5 @@ __pycache__/
 node_modules/
 
 Devops-Notes/
+
+ansible-practice/
