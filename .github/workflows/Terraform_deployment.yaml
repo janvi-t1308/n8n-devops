@@ -212,7 +212,6 @@ jobs:
     needs:
       - terraform
       - Configure_and_Deploy
-      - deploy
       - verify
 
     steps:
