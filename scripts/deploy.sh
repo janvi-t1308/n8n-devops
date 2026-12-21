@@ -12,6 +12,10 @@ set -euo pipefail
 
 source "$(dirname "$0")/scripts/common.sh"
 
+Has_Previous_Compose=false
+
+
+
 replace_old_compose(){
 
     echo "[INFO] - Replacing the old compose with the new compose in '$RUNTIME_DIR'"
@@ -22,21 +26,69 @@ replace_old_compose(){
 
 }
 
+handle_deployment_failure() {
+
+    local reason="$1"
+    echo "[ERROR] - Deployment failed: ${reason}"
+
+    if [[ -f "$RUNTIME_COMPOSE" ]]; then
+    docker compose -f "${RUNTIME_COMPOSE}" logs --tail=100 || true
+    fi
+
+    if [ "${Has_Previous_Compose}" == true ]; then
+
+        echo "[INFO] - Attempting to restore the previous conpose configuration"
+
+        if "$ROLLBACK"; then 
+            echo "[SUCCESS] - Rollback completed successfully."
+        else 
+            echo "[ERROR] - Rollback failed, manual investigation is required."
+        fi
+
+    else
+
+        echo "[WARNING] - This is was the first deployment on this container."
+        echo "[WARNING] - No previous compose configuration is available for rollback."
+
+    fi
+
+    return 1
+
+}
+
 main () {
+
+    #Initialize directories required for deployment.
+    mkdir -p ${RUNTIME_DIR}
 
     "$VALIDATE_COMPOSE"
 
-    "$BACKUP_COMPOSE" 
-
-    replace_old_compose
+    #Determine whether this is a first deployment or an upgrade.
+    if [ -f "${RUNTIME_COMPOSE}" ]; then
+        Has_Previous_Compose = true
+        echo "[INFO] Existing runtime compose file found."
+        echo "[INFO] Backing up the previous configuration"
+        "$BACKUP_COMPOSE" 
+    else
+        echo "[INFO] No previous runtime compose file found."
+        echo "[INFO] Skipping compose backup for first deployment."
+    fi
 
     echo "[INFO] - Pulling latest image."
 
-    docker compose -f "${RUNTIME_COMPOSE}" pull 
+    if ! docker compose -f "${RUNTIME_COMPOSE}" pull; then
+        handle_deployment_failure "Failed to pull image."
+        return 1
+    fi 
+
+    replace_old_compose
 
     echo "[INFO] - Starting Deployment."
 
-    docker compose -f "${RUNTIME_COMPOSE}" up -d
+    if ! docker compose -f "${RUNTIME_COMPOSE}" up -d; then
+        handle_deployment_failure "Failed to start compose services."
+        return 1
+    fi
 
     echo "[INFO] - Starting health check."
 
@@ -46,14 +98,7 @@ main () {
 
     else 
 
-        echo "Deployment failed. Starting rollback."
-
-        if "$ROLLBACK"; then
-            echo "[INFO] - Rollback completed successfully."
-        else
-            echo "[ERROR] - Roll back failed. Deployment is stopped."
-        fi
-
+        handle_deployment_failure "Health Check failed."
         exit 1
 
     fi
