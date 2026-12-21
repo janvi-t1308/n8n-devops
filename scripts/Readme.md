@@ -19,3 +19,65 @@ This project is designed to simulate the deployment life cycle of a production a
 9. Application volume backup and restore
 10. Modular shell scripting following the single responsibility Principle
 11. GitHub Actions CI/CD integration
+
+
+
+GitHub Actions
+      |
+      v
+Connect to EC2
+      |
+      v
+Transfer deployment files
+      |
+      v
+Provision .env securely
+      |
+      v
+Run deploy.sh
+      |
+      v
+Initialize required directories
+      |
+      v
+Validate candidate Compose configuration
+      |
+      v
+Does runtime/docker-compose.yml exist?
+      |
+      +--------------------+
+      |                    |
+     No                   Yes
+      |                    |
+      v                    v
+ First deployment     Back up existing
+ No Compose backup    runtime Compose file
+ required                  |
+      |                    |
+      +----------+---------+
+                 |
+                 v
+       Install candidate Compose
+                 |
+                 v
+          Pull and start
+          Compose services
+                 |
+                 v
+            Health check
+                 |
+          +------+------+
+          |             |
+        Pass           Fail
+          |             |
+          v             v
+       Success      Handle failure
+                    |
+              +-----+------+
+              |            |
+          First deploy   Upgrade
+              |            |
+              v            v
+          Report and    Attempt
+          handle failed rollback
+          deployment   to previous
