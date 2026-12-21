@@ -3,7 +3,8 @@
 set -euo pipefail
 
 readonly SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-readonly PROJECT_DIR=$(dirname "$SCRIPT_DIR")
+readonly DEPLOYMENT_DIR=$(dirname "$SCRIPT_DIR")
+readonly REPOSITORY_DIR=$(dirname "$DEPLOYMENT_DIR")
 
 if [ ! -f "${PROJECT_DIR}/.env" ]; then
     echo "[ERROR] - .env file not found."
@@ -14,8 +15,8 @@ set -a
 source "${PROJECT_DIR}/.env"
 set +a
 
-readonly CANDIDATE_COMPOSE="${PROJECT_DIR}/deploy/docker-compose.yml"
-readonly RUNTIME_DIR="${PROJECT_DIR}/runtime"
+readonly CANDIDATE_COMPOSE="${REPOSITORY_DIR}/docker/docker-compose.yml"
+readonly RUNTIME_DIR="${DEPLOYMENT_DIR}/runtime"
 readonly BACKUP_DIR="${RUNTIME_DIR}/backup"
 readonly COMPOSE_BACKUP_DIR="${BACKUP_DIR}/compose-backup"
 readonly APP_BACKUP_DIR="${BACKUP_DIR}/app-backup"
