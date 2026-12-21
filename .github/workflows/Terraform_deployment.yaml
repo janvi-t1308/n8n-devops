@@ -199,7 +199,7 @@ jobs:
   verify:
     runs-on: ubuntu-latest
 
-    needs: deploy
+    needs: Configure_and_Deploy
 
     steps:
       - name: placeholder
