@@ -6,7 +6,6 @@ set -e
 # Update package index.
 apt-get update -y
 
-apt-get install -y docker.io
 
 apt-get install -y \
     curl \
@@ -25,4 +24,4 @@ https://github.com/docker/compose/releases/download/v2.39.4/docker-compose-linux
 chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
 
 # Add the ubuntu user to the docker group.
-usermod -aG docker ubuntu13.235.9.133
+usermod -aG docker ubuntu
