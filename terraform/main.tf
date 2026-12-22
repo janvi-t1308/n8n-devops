@@ -36,7 +36,7 @@ resource "aws_instance" "n8n_server" {
   key_name = aws_key_pair.developer.key_name
 
   # Execute the initialization script on the first boot.
-  user_data = file("${path.module}/../bootstrap/user-data.sh")
+  #user_data = file("${path.module}/../bootstrap/user-data.sh")
 
   tags = {
     Name = "n8n-server"

@@ -104,7 +104,7 @@ jobs:
           Runner_IP: ${{ steps.runner_ip.outputs.Runner_Public_IP }}
         run: |
           Rule_ID=$(aws ec2 authorize-security-group-ingress \
-              --group-id "$SG_ID" \ 
+              --group-id "$SG_ID" \
               --protocol tcp \
               --port 22 \
               --cidr "$Runner_IP/32" \
@@ -116,9 +116,9 @@ jobs:
       #5. configure SSH private key
       - name: Setup SSH private key
         env:
-          EC2_SSH_PRAVIATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          EC2_SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
         run: |
-          mkdir -p ~/.ssh \
+          mkdir -p ~/.ssh 
           chmod 700 ~/.ssh
           printf '%s\n' "$EC2_SSH_PRIVATE_KEY" > ~/.ssh/ec2_key
           chmod 600 ~/.ssh/ec2_key
@@ -187,13 +187,13 @@ jobs:
 
           printf '%s' "$DEPLOY_ENV_FILE" | \
             ssh -i ~/.ssh.ec2_key ubuntu@"$EC2_HOST" \
-            'umask 077 && cat > /opt/n8n-deployment//scripts/.env'
+            'umask 077 && cat > /opt/n8n-deployment/scripts/.env'
 
       #13. Execute deployment scripts
       - name: Deploy application
         run : |
           ssh -i ~/.ssh.ec2_key ubuntu@"$EC2_HOST" \
-            'bash opt/n8n-deployment/scripts/deploy.sh'
+            'bash /opt/n8n-deployment/scripts/deploy.sh'
 
 
   verify:
@@ -226,7 +226,7 @@ jobs:
       - name: Remove temporary SSH rule
         env:
           SG_ID: ${{ needs.terraform.outputs.ec2_sg_group_id }}
-          SSH_Rule_ID: ${{ needs.congifure_EC2_Access.outputs.SSH_RULE_ID }}
+          SSH_Rule_ID: ${{ needs.Congifure_and_Deploy.outputs.SSH_RULE_ID }}
         run: |
 
           if [ -z "$SSH_Rule_ID" || "$SSH_Rule_ID" = "None" ]; then
